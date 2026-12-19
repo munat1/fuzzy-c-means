@@ -17,6 +17,10 @@ public class DataSet{
 	public double _zielfunktion;
 	public List<Vector> ground_truth;
 
+    private Random rng = new Random();
+    public void setSeed(long s) {
+        rng = new Random(s);
+    }
 
 	public DataSet(int center_amount, int dimension){
 		this._center_amount = center_amount;
@@ -28,7 +32,7 @@ public class DataSet{
 	public DataSet(DataSet d){
 		this._center_amount = d._center_amount;
 		this._dimension = d._dimension;
-		this.centers = d.centers;
+		this.centers = new ArrayList<>(d._center_amount);
 		this.ground_truth = d.ground_truth;
 		this.vList = d.vList;
 		this.V = d.V;
@@ -94,7 +98,30 @@ public class DataSet{
 	}
 
 
-	public double[][] _calculate_belongingMatrix(double m){
+    public double[][] _calculate_belongingMatrix(double m){
+        int n = vList.size(), c = centers.size();
+        double[][] U = new double[n][c];
+        double pot = -1.0 / (m - 1);
+        for (int i = 0; i < n; i++){
+            double[] d2 = new double[c];
+            int zeros = 0;
+            for (int j = 0; j < c; j++){
+                d2[j] = eucDistance_squared(vList.get(i), centers.get(j));
+                if (d2[j] == 0) zeros++;
+            }
+            if (zeros > 0){
+                for (int j = 0; j < c; j++) U[i][j] = (d2[j] == 0) ? 1.0 / zeros : 0;
+            } 
+            else {
+                double sum = 0;
+                for (int j = 0; j < c; j++){ d2[j] = Math.pow(d2[j], pot); sum += d2[j]; }
+                for (int j = 0; j < c; j++) U[i][j] = d2[j] / sum;
+            }
+        }
+        return U;
+        }
+
+	/*public double[][] _calculate_belongingMatrix(double m){
 		double[][] matr = new double[vList.size()][centers.size()];;
 		double tmp=0;
 		double pot = (double) -2/(m-1);
@@ -118,7 +145,7 @@ public class DataSet{
 			}
 		}
 		return matr;
-	}
+	}*/
 
 
 	public void _updateCenters(Matrix belonging, double m){
@@ -140,10 +167,17 @@ public class DataSet{
 
 
 	public void _generateRandomCenters_from_the_dataset(int size){
+    if (vList.size() < size) throw new IllegalStateException("Not enough points.");
 		while (centers.size()!= size){
-			Random r = new Random();
-			int x = r.nextInt(vList.size());
-			if (!centers.contains(vList.get(x))) centers.add(vList.get(x));
+            Vector cand = vList.get(rng.nextInt(vList.size()));
+            boolean dup = false;
+            for (Vector c : centers){
+                if(c._compare(cand)){
+                    dup = true;
+                    break;
+                } 
+            }
+            if (!dup) centers.add(new Vector(cand._vector));
 		}
 	}
 
@@ -159,7 +193,30 @@ public class DataSet{
 		}
 	}
 
-	public void calculate_Fuzzy_c_means_Clustering(double eps, boolean dataset, double m){
+    public void calculate_Fuzzy_c_means_Clustering(double eps, boolean dataset, double m){
+        if (m <= 1.0) throw new IllegalArgumentException("m has to be > 1");
+        centers.clear();
+        if (dataset) _generateRandomCenters_from_the_dataset(_center_amount);
+        else _generateRandomCenters_randomly(_center_amount);
+
+        double[][] U = _calculate_belongingMatrix(m);
+        double change;
+        int iteration = 0;
+        do {
+            _updateCenters(new Matrix(U), m);
+            double[][] Unew = _calculate_belongingMatrix(m);
+            change = 0;
+            for (int i = 0; i < U.length; i++)
+                for (int j = 0; j < U[0].length; j++)
+                    change = Math.max(change, Math.abs(Unew[i][j] - U[i][j]));
+            U = Unew;
+            iteration++;
+        } 
+        while (change > eps && iteration < 1000);
+        calculate_zielfunktion_for_Fuzzy_c_means(new Matrix(U), m);
+    }
+
+	/*public void calculate_Fuzzy_c_means_Clustering(double eps, boolean dataset, double m){
 		centers.clear();
 		if (dataset) {
 			_generateRandomCenters_from_the_dataset(_center_amount);
@@ -184,9 +241,10 @@ public class DataSet{
 			calculate_zielfunktion_for_Fuzzy_c_means(tmp_3, m);
 		}
 
-	}
+	}*/
 
 	public void calculate_zielfunktion_for_Fuzzy_c_means(Matrix belong, double m){
+        _zielfunktion_fuzzy = 0;
 		for (int i = 0; i < belong.N; i++) {
 			for (int j = 0; j < belong.M; j++) {
 				_zielfunktion_fuzzy += Math.pow(belong.data[i][j], m) * eucDistance_squared(vList.get(i),centers.get(j));
@@ -226,7 +284,7 @@ public class DataSet{
 	public void build_kmeans_Clusters(boolean dataset){
 		//create _center_amount clusters
 		centers.clear();
-		Matrix k_means_last = new Matrix(_center_amount,vList.size());
+		//Matrix k_means_last = new Matrix(_center_amount,vList.size());
 		if (dataset) {
 			_generateRandomCenters_from_the_dataset(_center_amount);
 		}
@@ -260,22 +318,56 @@ public class DataSet{
 						new_center.add(vList.get(i));
 					}
 				}
-				for (int i = 0; i<_dimension; i++){
-					centers.get(j)._vector[i] = new_center._vector[i]/size_of_cluster;
-				}
+                if (size_of_cluster > 0) {
+                    for (int i = 0; i < _dimension; i++)
+                        centers.get(j)._vector[i] = new_center._vector[i] / size_of_cluster;
+                }
 			}
 			iteration++;
 		}
+        calculate_zielfunktion_for_kmeans();
 	}
 
-	public void calculate_zielfunktion_for_kmeans(Matrix belong){
+	/*public void calculate_zielfunktion_for_kmeans(Matrix belong){
 		for (int i = 0; i < belong.N; i++) {
 			for (int j = 0; j < belong.M; j++) {
 				_zielfunktion+=belong.data[i][j]*eucDistance_squared(vList.get(i),centers.get(j));
 			}
 		}
-	}
-	public void generateRandomPoints(){
+	}*/
+    public void calculate_zielfunktion_for_kmeans(){
+        _zielfunktion = 0;
+        for (Vector v : vList){
+            double best = Double.MAX_VALUE;
+            for (Vector c : centers) best = Math.min(best, eucDistance_squared(v, c));
+            _zielfunktion += best;
+        }
+    }
+
+    public void generateRandomPoints(){
+        for (int c = 0; c < _center_amount; c++){
+            double[] mu = new double[_dimension];
+            for (int k = 0; k < _dimension; k++) mu[k] = 100 + 400 * rng.nextDouble();
+            ground_truth.add(new Vector(mu));
+            for (int i = 0; i < 500; i++){
+                double[] p = new double[_dimension];
+                for (int k = 0; k < _dimension; k++) p[k] = mu[k] + 50 * rng.nextGaussian();
+                addVectors(new Vector(p));
+            }
+        }
+    }
+
+    public double centerError(){   // ground_truth'a en yakın merkez mesafelerinin ortalaması
+        double s = 0;
+        for (Vector g : ground_truth){
+            double best = Double.MAX_VALUE;
+            for (Vector c : centers) best = Math.min(best, eucDistance(g, c));
+            s += best;
+        }
+        return s / ground_truth.size();
+    }
+
+	/*public void generateRandomPoints(){
 		List<Vector> randomized_centers = new ArrayList<Vector>(_center_amount);
 
 			Random rand = new Random();
@@ -300,5 +392,5 @@ public class DataSet{
 					this.vList.add(new Vector(data));
 				}
 			}
-	}
+	}*/
 }

@@ -7,8 +7,8 @@ import java.util.Comparator;
 import java.util.Collections;
 import java.lang.Math;
 public class Matrix{
-	public static int N; //number of rows. --> in our fuzzy c-means, it means number of points in the dataset
-	public static int M; //number of columns --> in our fuzzy c-means, it means number of clusters or centers
+	public int N; //number of rows. --> in our fuzzy c-means, it means number of points in the dataset
+	public int M; //number of columns --> in our fuzzy c-means, it means number of clusters or centers
 	public double[][] data;
 
     public Matrix(int M, int N) {
